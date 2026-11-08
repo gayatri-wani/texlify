@@ -2,6 +2,7 @@ import { useState, useRef } from 'react'
 import { Upload, Image, X, Check, Loader } from 'lucide-react'
 import { documentService } from '../../services/documentService'
 import { toast } from 'react-hot-toast'
+import { API_ORIGIN } from '../../utils/config'
 import './ImageUpload.css'
 
 const ImageUpload = ({ onImageUploaded, onClose }) => {
@@ -104,7 +105,7 @@ const ImageUpload = ({ onImageUploaded, onClose }) => {
             <Check size={20} />
           </div>
           <img
-            src={`http://127.0.0.1:8000${uploaded.url}`}
+            src={`${API_ORIGIN}${uploaded.url}`}
             alt="Uploaded"
             className="img-upload__preview"
           />

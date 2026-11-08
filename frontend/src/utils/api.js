@@ -1,9 +1,11 @@
 import axios from 'axios'
+import { API_BASE_URL } from './config'
 
 const api = axios.create({
-  baseURL: 'http://127.0.0.1:8000/api/v1',
+  baseURL: API_BASE_URL,
   headers: { 'Content-Type': 'application/json' },
-  timeout: 30000,   // 30 second timeout on ALL requests
+  // 60s: Render's free tier sleeps after 15 min idle and needs ~30-50s to wake up
+  timeout: 60000,
 })
 
 api.interceptors.request.use((config) => {
@@ -19,7 +21,7 @@ api.interceptors.response.use(
 
     if (error.code === 'ECONNABORTED') {
       return Promise.reject(
-        new Error('Request timed out. The server took too long to respond.')
+        new Error('Request timed out. The server may be waking up — please try again.')
       )
     }
 
@@ -29,7 +31,7 @@ api.interceptors.response.use(
         const refreshToken = localStorage.getItem('refresh_token')
         if (!refreshToken) throw new Error('No refresh token')
         const response = await axios.post(
-          'http://127.0.0.1:8000/api/v1/auth/refresh',
+          `${API_BASE_URL}/auth/refresh`,
           { refresh_token: refreshToken }
         )
         const newToken = response.data.access_token

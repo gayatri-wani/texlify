@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { API_BASE_URL } from '../utils/config'
 
 const useAuthStore = create((set) => ({
   user:            null,
@@ -27,7 +28,7 @@ const useAuthStore = create((set) => ({
     }
     try {
       const response = await fetch(
-        'http://127.0.0.1:8000/api/v1/auth/me',
+        `${API_BASE_URL}/auth/me`,
         { headers: { Authorization: `Bearer ${token}` } }
       )
       if (response.ok) {
