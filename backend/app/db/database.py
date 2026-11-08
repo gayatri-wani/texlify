@@ -1,3 +1,4 @@
+import urllib.parse
 from sqlalchemy import create_engine
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
@@ -14,6 +15,31 @@ if database_url.startswith("mysql://"):
 if database_url.startswith("mysql+mysqldb://"):
     database_url = database_url.replace("mysql+mysqldb://", "mysql+pymysql://", 1)
 
+# --- NEW: Safely handle and strip invalid URL query parameters ---
+parsed_url = urllib.parse.urlparse(database_url)
+query_params = urllib.parse.parse_qs(parsed_url.query)
+
+connect_args = {}
+
+# Check if an SSL mode was requested in the environment variable URL
+if "ssl-mode" in query_params or "sslmode" in query_params:
+    # PyMySQL enables SSL simply by passing an empty dict or specific certs to 'ssl'
+    connect_args["ssl"] = {} 
+    
+    # Rebuild the URL without the problematic ssl parameters
+    clean_query = {k: v for k, v in query_params.items() if k not in ["ssl-mode", "sslmode"]}
+    new_query_string = urllib.parse.urlencode(clean_query, doseq=True)
+    
+    database_url = urllib.parse.urlunparse((
+        parsed_url.scheme,
+        parsed_url.netloc,
+        parsed_url.path,
+        parsed_url.params,
+        new_query_string,
+        parsed_url.fragment
+    ))
+
+# --- Create the Engine ---
 engine = create_engine(
     database_url,
     poolclass=QueuePool,
@@ -23,6 +49,7 @@ engine = create_engine(
     pool_recycle=1800,
     pool_pre_ping=True,
     echo=False,
+    connect_args=connect_args, # Pass the safe SSL configuration here
 )
 
 SessionLocal = sessionmaker(
@@ -32,7 +59,6 @@ SessionLocal = sessionmaker(
 )
 
 Base = declarative_base()
-
 
 def get_db():
     db = SessionLocal()
