@@ -7,6 +7,7 @@ from app.core.config import settings
 import logging
 
 logger = logging.getLogger("texlify.database")
+logger.setLevel(logging.INFO)
 
 # Force pymysql driver
 database_url = settings.DATABASE_URL

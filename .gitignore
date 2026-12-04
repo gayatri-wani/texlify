@@ -4,3 +4,4 @@ backend/__pycache__/
 backend/uploads/
 backend/logs/
 frontend/node_modules/
+venv/
