@@ -1,5 +1,7 @@
 import json
 import logging
+import os
+import time
 from groq import Groq
 from app.core.config import settings
 
@@ -152,52 +154,68 @@ IMPORTANT RULES:
 """
 
 
+# Model can be changed from Render's environment settings without a code change.
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+
+
+def _ask_groq(command: str, token_budget: int):
+    """One call to Groq. Returns (text, finish_reason)."""
+    kwargs = dict(
+        model=GROQ_MODEL,
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user",   "content": f"Command: {command}"},
+        ],
+        temperature=0.1,
+        max_completion_tokens=token_budget,
+        timeout=settings.GROQ_TIMEOUT_SECONDS,
+    )
+    # gpt-oss models "think" before answering and that thinking uses up the
+    # token budget. Low effort keeps it short so the JSON answer fits.
+    if GROQ_MODEL.startswith("openai/gpt-oss"):
+        kwargs["reasoning_effort"] = "low"
+    response = client.chat.completions.create(**kwargs)
+    choice   = response.choices[0]
+    return (choice.message.content or "").strip(), choice.finish_reason
+
+
+def _extract_json(content: str) -> dict:
+    if "```json" in content:
+        content = content.split("```json")[1].split("```")[0]
+    elif "```" in content:
+        content = content.split("```")[1].split("```")[0]
+    start_brace = content.find("{")
+    end_brace   = content.rfind("}")
+    if start_brace != -1 and end_brace != -1:
+        content = content[start_brace:end_brace + 1]
+    return json.loads(content.strip())
+
+
 def parse_command(command: str) -> dict:
-    import time
     start = time.time()
     try:
-        response = client.chat.completions.create(
-            model="openai/gpt-oss-20b",
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user",   "content": f"Command: {command}"}
-            ],
-            temperature=0.1,
-            max_tokens=1500,
-            timeout=settings.GROQ_TIMEOUT_SECONDS,
-        )
-        elapsed = time.time() - start
-        if elapsed > 5:
-            logger.warning("[PARSER] Slow Groq response: %.2fs for command: %s",
-                           elapsed, command[:80])
-
-        content = response.choices[0].message.content.strip()
-        logger.info("[PARSER] command=%s | elapsed=%.2fs", command[:60], elapsed)
-
-        # Strip markdown fences if present
-        if "```json" in content:
-            content = content.split("```json")[1].split("```")[0]
-        elif "```" in content:
-            content = content.split("```")[1].split("```")[0]
-
-        # Find JSON object boundaries
-        start_brace = content.find("{")
-        end_brace   = content.rfind("}")
-        if start_brace != -1 and end_brace != -1:
-            content = content[start_brace:end_brace + 1]
-
-        return json.loads(content.strip())
-
-    except json.JSONDecodeError as e:
-        logger.error("[PARSER] JSON decode error: %s", e)
+        # Attempt 1 with a normal budget; if the answer comes back empty or
+        # cut off, attempt 2 with double the budget.
+        for attempt, budget in enumerate((4096, 8192), start=1):
+            content, finish = _ask_groq(command, budget)
+            try:
+                parsed = _extract_json(content)
+                logger.info("[PARSER] command=%s | attempt=%d | elapsed=%.2fs",
+                            command[:60], attempt, time.time() - start)
+                return parsed
+            except json.JSONDecodeError as e:
+                logger.error(
+                    "[PARSER] attempt %d unusable: %s | finish_reason=%s | content=%r",
+                    attempt, e, finish, content[:200])
         return {
             "actions": [],
             "summary": "Could not parse command. Please try rephrasing.",
             "error":   True
         }
+
     except Exception as e:
         err_type = type(e).__name__
-        if "timeout" in err_type.lower() or "Timeout" in err_type:
+        if "timeout" in err_type.lower():
             logger.error("[PARSER] Groq timeout after %ds", settings.GROQ_TIMEOUT_SECONDS)
             return {
                 "actions": [],

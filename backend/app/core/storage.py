@@ -1,5 +1,6 @@
 import os
 import io
+import time
 import shutil
 import logging
 import tempfile
@@ -36,6 +37,8 @@ def upload_file(local_path: str, storage_key: str) -> str:
                 public_id=storage_key,
                 resource_type="raw",
                 overwrite=True,
+                # Tell Cloudinary's CDN to drop its cached copy of the old file
+                invalidate=True,
             )
             logger.info("Uploaded to Cloudinary: %s", storage_key)
             return storage_key
@@ -55,8 +58,10 @@ def download_file(storage_key: str, dest_path: str):
         try:
             import requests
             cld = _get_cloudinary()
+            # A fresh version number in the URL makes every download bypass the
+            # CDN's cached copy, so we always read the latest saved file.
             url = cld.CloudinaryImage(storage_key).build_url(
-                resource_type="raw", secure=True
+                resource_type="raw", secure=True, version=int(time.time())
             )
             response = requests.get(url, timeout=30)
             response.raise_for_status()

@@ -63,9 +63,12 @@ class DocumentExecutor:
     # BASIC FORMATTING
     # ──────────────────────────────────────────
 
-    def action_set_font(self, font_name="Calibri", size=11,
-                        bold=False, italic=False, color=None,
+    def action_set_font(self, font_name=None, size=None,
+                        bold=None, italic=None, color=None,
                         apply_to="all", find_text=None, **kwargs):
+        # Only touch the properties that were actually asked for.
+        # (Old defaults silently reset everything to Calibri 11 / not bold.)
+        changed = 0
         for para in self.doc.paragraphs:
             if apply_to == "headings" and "Heading" not in para.style.name:
                 continue
@@ -74,15 +77,18 @@ class DocumentExecutor:
             for run in para.runs:
                 if find_text and find_text not in run.text:
                     continue
-                run.font.name = font_name
-                run.font.size = Pt(size)
+                if font_name:
+                    run.font.name = font_name
+                if size:
+                    run.font.size = Pt(size)
                 if bold is not None:
                     run.font.bold = bold
                 if italic is not None:
                     run.font.italic = italic
                 if color:
                     run.font.color.rgb = hex_to_rgb(color)
-        return f"Font set to {font_name} {size}pt"
+                changed += 1
+        return f"Font updated on {changed} text run(s)"
 
     def action_set_heading_style(self, level=1, bold=True,
                                   color=None, font_size=None,
